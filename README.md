@@ -1,6 +1,6 @@
-# Hive Run
+# Mistakeshi's Castle: The Honeycomb Maze
 
-An original 3D honeycomb maze game for the browser, built with Three.js.
+An original, fan-made 3D honeycomb maze game for the browser, built with Three.js.
 
 Cross a hive of hexagonal rooms to the one Golden Gate on the north side. Other gates open onto crocodile ponds, and guards try to drag you through them.
 
