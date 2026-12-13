@@ -2,7 +2,7 @@
 
 An original, fan-made 3D honeycomb maze game for the browser, built with Three.js.
 
-Cross a hive of hexagonal rooms to the one Golden Gate on the north side. Other gates open onto crocodile ponds, and guards try to drag you through them.
+Cross a hive of hexagonal rooms to find the one real EXIT on the north side. Every exit is the same blue door, but the fake ones open onto crocodile ponds, and guards try to drag you through them.
 
 ## Play
 
@@ -24,7 +24,7 @@ Prototype: seeded maze generation, guards (patrol, alert, chase, grab and drag, 
 No audio files are used. All sound is generated in the browser with the Web Audio API, by code in `index.html` written for this project:
 
 - Footsteps: wood-floor heel and toe strikes, synthesised from noise and resonant modes (light steps for the player, heavier boots for guards).
-- Music: an original piece in the Japanese miyako-bushi (in) scale for koto (Karplus-Strong plucked strings), taiko and shime-daiko drums, and a shakuhachi-style flute. It gets faster and adds drums during a chase.
+- Music: an original upbeat theme in the style of an 80s game show, written for this game: synth-brass melody and chord stabs, square-wave bass, a drum machine and taiko accents. It speeds up during a chase. It does not copy or imitate any existing theme.
 
 Because nothing is sampled or copied, there is no third-party audio license to track. The music and sound code is covered by this repository's license.
 
