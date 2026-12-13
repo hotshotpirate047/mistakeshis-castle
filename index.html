@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>Mistakeshi's Castle</title>
 <meta name="claude:search" content="Mistakeshi's Castle is a playable 3D prototype of an original honeycomb maze game. You guide a contestant through connected hexagonal rooms toward the one Golden Gate on the far side, while guards chase you and drag you toward gates that open onto crocodile ponds. It looks like a warm amber wooden hive seen from a third-person camera, with a north-up minimap, a warm and cold hint meter and footstep sounds. A browser maze and stealth game prototype built with Three.js.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -10,7 +12,7 @@
 <style>
 :root{color-scheme:dark;--bg:#14212b;--ink:#fdf3df;--gold:#ffc23d;--teal:#2bb3a3;--red:#ff5a4e}
 *{box-sizing:border-box;min-width:0}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;overflow:hidden}
+html,body{margin:0;height:100%;overscroll-behavior:none;background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;overflow:hidden}
 #game{position:fixed;inset:0}
 canvas#view{display:block;width:100%;height:100%;outline:none}
 .hud{position:fixed;left:12px;top:12px;display:flex;flex-direction:column;gap:6px;pointer-events:none;max-width:calc(100% - 260px)}
@@ -32,9 +34,9 @@ button.main:hover{background:#ffd26b}
 .levels button[aria-pressed=true]{background:var(--teal);color:#06201d}
 #map{position:fixed;right:12px;bottom:12px;width:200px;height:200px;background:#0b151cd8;border-radius:14px}
 #map[hidden]{display:none}
-.overlay{position:fixed;inset:0;display:grid;place-items:center;background:#0b151cb8;padding:16px;overflow:auto}
+.overlay{position:fixed;inset:0;display:flex;background:#0b151cb8;padding:16px;overflow:auto}
 .overlay[hidden]{display:none}
-.card{background:#1d2e3a;border-radius:20px;padding:24px 26px;max-width:560px;width:100%;box-shadow:0 20px 60px #0008}
+.card{margin:auto;background:#1d2e3a;border-radius:20px;padding:24px 26px;max-width:560px;width:100%;box-shadow:0 20px 60px #0008}
 .card h2{font:800 42px/1.05 "Baloo 2",sans-serif;margin:0 0 8px;color:var(--gold)}
 .card.lose h2{color:var(--red)}
 .card p{margin:0 0 12px}
@@ -52,6 +54,27 @@ kbd{font:700 13px Nunito,sans-serif;background:#0b151c;border-radius:6px;padding
 @media(max-width:600px){#map{width:130px;height:130px}.hint{max-width:calc(100% - 160px);font-size:13px}.hud{max-width:calc(100% - 24px)}}
 body.slowmo #game{filter:saturate(.55) contrast(1.1) sepia(.25)}
 body.slowmo #game::after{content:"";position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 160px 40px #0a2a3acc}
+canvas#view,.tbtn,#stick{touch-action:none;-webkit-user-select:none;user-select:none}
+.tbtn{position:fixed;display:none;place-items:center;border-radius:50%;font:800 15px Nunito,sans-serif;color:var(--ink);background:#0b151cb0;border:2px solid #fdf3df55;touch-action:none}
+#tSprint{right:24px;bottom:34px;width:84px;height:84px}
+#tSprint.on{background:var(--teal);color:#06201d}
+#tFree{left:50%;bottom:28px;transform:translateX(-50%);width:132px;height:132px;background:#c0392be6;font-size:20px}
+#stick{position:fixed;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;border:2px solid #fdf3df66;background:#0b151c55;pointer-events:none;display:none}
+#stick i{position:absolute;left:35px;top:35px;width:50px;height:50px;border-radius:50%;background:#fdf3dfcc}
+.touchonly{display:none}
+body.touch .touchonly{display:block}
+body.touch .keyonly{display:none}
+body.touch #tSprint{display:grid}
+body.touch.grabbed #tFree{display:grid}
+body.touch #grab{top:30%}
+body.touch.grabbed .hint{display:none}
+body.touch #map{top:66px;bottom:auto;width:120px;height:120px}
+body.touch .hint{bottom:10px;max-width:calc(100% - 330px);font-size:13px}
+body.touch .hud{max-width:calc(100% - 150px)}
+#music[aria-pressed=false]{opacity:.6}
+@media(max-width:600px){.hud h1{font-size:20px}.chip{font-size:12px;padding:3px 8px}button{padding:0 12px;font-size:14px}.btns{gap:6px}.card h2{font-size:32px}}
+@media(max-height:500px){.hud h1{font-size:20px}.chip{font-size:12px;padding:3px 8px}.btns button{min-height:40px;padding:0 12px;font-size:14px}.card{padding:14px 18px}.card h2{font-size:28px}.card p{font-size:14px;margin-bottom:8px}.levels{margin-bottom:10px}.levels button{min-height:40px}body.touch #map{top:58px;width:100px;height:100px}}
+@media(max-width:600px){body.touch .hint{display:none}}
 @media(prefers-reduced-motion:reduce){.hint{transition:none}}
 </style>
 </head>
@@ -68,12 +91,16 @@ body.slowmo #game::after{content:"";position:fixed;inset:0;pointer-events:none;b
   <div class="bar" title="Sprint stamina"><i id="stam"></i></div>
 </div>
 <div class="btns">
+  <button id="music" type="button" aria-pressed="true">Music</button>
   <button id="restart" type="button">Restart</button>
   <button id="newhive" type="button">New hive</button>
 </div>
 <canvas id="map" width="400" height="400" aria-label="North-up minimap of rooms you have visited" hidden></canvas>
 <div class="hint" id="hint">Find the Golden Gate on the north side. Every other gate opens onto a crocodile pond.</div>
-<div id="grab" hidden><b>Grabbed!</b>Mash E or Space to break free<div class="bar"><i id="esc"></i></div></div>
+<div id="grab" hidden><b>Grabbed!</b><span class="keyonly">Mash E or Space to break free</span><span class="touchonly">Tap Break free, fast!</span><div class="bar"><i id="esc"></i></div></div>
+<div id="stick"><i></i></div>
+<button class="tbtn" id="tSprint" type="button" aria-label="Sprint (hold)">Sprint</button>
+<button class="tbtn" id="tFree" type="button" aria-label="Break free (tap fast)">Break free</button>
 
 <div class="overlay" id="start">
   <div class="card">
@@ -85,15 +112,17 @@ body.slowmo #game::after{content:"";position:fixed;inset:0;pointer-events:none;b
       <button type="button" data-level="normal" aria-pressed="true">Normal · 3 guards</button>
       <button type="button" data-level="hard">Hard · 5 guards</button>
     </div>
-    <div class="keys">
+    <div class="keys touchonly" style="display:none"></div>
+    <p class="touchonly"><b>Left thumb:</b> drag to move. <b>Right thumb:</b> drag to look. Hold <b>Sprint</b> to run (louder). When grabbed, tap <b>Break free</b> fast. Landscape works best.</p>
+    <div class="keys keyonly">
       <kbd>W A S D</kbd><span>Move (mouse or <kbd>← →</kbd> to turn)</span>
       <kbd>Shift</kbd><span>Sprint. Louder, so guards hear you from further away</span>
       <kbd>E / Space</kbd><span>Mash to break free when a guard grabs you</span>
       <kbd>M</kbd><span>Show or hide the minimap</span>
     </div>
-    <p>Hints: the <b>Golden breeze</b> meter turns warmer as you get closer, and a chime rings from the Golden Gate's direction. Heavy thumps are guard footsteps, so turn your sound on.</p>
+    <p class="hintline">Hints: the <b>Golden breeze</b> meter turns warmer as you get closer, and a chime rings from the Golden Gate's direction. Heavy boots are guard footsteps, so turn your sound on.</p>
     <div class="row"><button class="main" id="go" type="button">Enter the hive</button></div>
-    <p class="note">Prototype, iteration 3: slo-mo escapes from pond gates and guards that roam and multiply.</p>
+    <p class="note">Prototype, iteration 4: touch controls for phones, wood-floor footsteps and an original koto and taiko soundtrack.</p>
   </div>
 </div>
 
@@ -365,7 +394,7 @@ function reset() {
   const s = hive.startRoom;
   Object.assign(S, { x: s.x, z: s.z + R * 0.45, y: 0, face: 0, yaw: 0, stam: 1, t: 0, visited: new Set([s]), room: s, live: false, auto: false, pts: null, wp: 0,
     grabbed: null, escape: 0, grabs: 0, grace: 0, dying: null, winning: null, noise: 0, step: 0, heat: null, chime: 1.5, tilt: 0, slow: 0, spawn: cfg.every });
-  $('rooms').textContent = 1; $('grab').hidden = true; updateHeat(true);
+  $('rooms').textContent = 1; $('grab').hidden = true; document.body.classList.remove('grabbed'); updateHeat(true);
 }
 
 // ---------- collision and geometry ----------
@@ -416,11 +445,123 @@ function follow(e, speed, dt) {
 let ac = null, noiseBuf = null;
 function audio() {
   try {
-    if (!ac) { ac = new (window.AudioContext || window.webkitAudioContext)(); noiseBuf = ac.createBuffer(1, ac.sampleRate * 0.5, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    if (!ac) { ac = new (window.AudioContext || window.webkitAudioContext)(); noiseBuf = ac.createBuffer(1, ac.sampleRate * 0.5, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; setup(); }
     if (ac.state === 'suspended') ac.resume().catch(() => {});
   } catch (e) { ac = null; }
 }
-function out(pan) { if (ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); p.connect(ac.destination); return p; } return ac.destination; }
+let sfx = null, musicBus = null, musicOn = true;
+try { musicOn = localStorage.getItem('mc-music') !== 'off'; } catch (e) {}
+function out(pan) { if (ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); p.connect(sfx); return p; } return sfx; }
+function setup() { // runs once, the first time sound is allowed
+  sfx = ac.createGain(); sfx.gain.value = 0.9; sfx.connect(ac.destination);
+  musicBus = ac.createGain(); musicBus.gain.value = musicOn ? 0.55 : 0; musicBus.connect(ac.destination);
+  for (let i = 0; i < 6; i++) { STEPS.light.push(makeStep(false)); STEPS.heavy.push(makeStep(true)); }
+  for (const f of SCALE) KOTO.set(f, pluck(f));
+  nextNote = ac.currentTime + 0.3;
+}
+// footsteps: a heel strike then a toe roll on a hollow wooden floor, six takes each so no two steps sound the same
+const STEPS = { light: [], heavy: [] };
+function makeStep(heavy) {
+  const sr = ac.sampleRate, len = Math.floor(sr * (heavy ? 0.34 : 0.24)), b = ac.createBuffer(1, len, sr), d = b.getChannelData(0);
+  const modes = heavy ? [[78, 0.08], [131, 0.06], [233, 0.035], [410, 0.02], [760, 0.01]] : [[150, 0.045], [262, 0.032], [445, 0.02], [820, 0.012], [1500, 0.006]];
+  const detune = 0.88 + Math.random() * 0.24;
+  const hit = (t0, amp, bright, grit) => {
+    const s0 = Math.floor(t0 * sr); let lp = 0, lp2 = 0;
+    for (let i = 0; i < len - s0; i++) {
+      const t = i / sr; let v = 0;
+      for (const [f, dec] of modes) v += Math.sin(2 * Math.PI * f * detune * t + f) * Math.exp(-t / dec);
+      const n = Math.random() * 2 - 1; lp += (n - lp) * bright; lp2 += (lp - lp2) * bright;
+      v += (lp - lp2 * 0.6) * Math.exp(-t / grit) * 4;
+      d[s0 + i] += v * amp * Math.min(1, t / 0.0015);
+    }
+  };
+  hit(0, 1, heavy ? 0.12 : 0.3, heavy ? 0.03 : 0.018);
+  hit((heavy ? 0.075 : 0.05) * (0.9 + Math.random() * 0.2), heavy ? 0.5 : 0.4, heavy ? 0.3 : 0.55, 0.012);
+  let peak = 0; for (const v of d) peak = Math.max(peak, Math.abs(v)); for (let i = 0; i < len; i++) d[i] *= 0.9 / peak;
+  return b;
+}
+function playStep(heavy, vol, pan, muffled) {
+  if (!ac || !sfx || vol < 0.01) return;
+  const bank = heavy ? STEPS.heavy : STEPS.light, src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  src.buffer = bank[Math.floor(Math.random() * bank.length)]; src.playbackRate.value = 0.93 + Math.random() * 0.14;
+  f.type = 'lowpass'; f.frequency.value = muffled ? 520 : 7000; g.gain.value = vol;
+  src.connect(f).connect(g).connect(out(pan)); src.start();
+}
+
+// ---------- music: an original piece for koto, taiko and shakuhachi, generated live ----------
+// miyako-bushi (in) scale on D: D Eb G A Bb, over two octaves
+const SCALE = [146.83, 155.56, 196, 220, 233.08, 293.66, 311.13, 392, 440, 466.16, 587.33, 622.25];
+const KOTO = new Map();
+let nextNote = 0, noteN = 0, mel = 6;
+function pluck(freq) { // Karplus-Strong plucked string, close to a koto
+  const sr = ac.sampleRate, len = Math.floor(sr * 3), b = ac.createBuffer(1, len, sr), d = b.getChannelData(0);
+  const N = Math.max(2, Math.round(sr / freq)), ring = new Float32Array(N);
+  for (let i = 0; i < N; i++) ring[i] = (Math.random() * 2 - 1) * (i < N / 3 ? 1 : 0.4);
+  let k = 0, prev = 0;
+  for (let i = 0; i < len; i++) { const a = ring[k], v = 0.996 * (a * 0.55 + prev * 0.45); prev = a; ring[k] = v; d[i] = a; k = (k + 1) % N; }
+  let peak = 0; for (let i = 0; i < 2000; i++) peak = Math.max(peak, Math.abs(d[i]));
+  for (let i = 0; i < len; i++) d[i] /= peak;
+  return b;
+}
+function koto(i, t, vol) {
+  const f = SCALE.at(Math.max(0, Math.min(SCALE.length - 1, i))), src = ac.createBufferSource(), g = ac.createGain(), p = ac.createStereoPanner ? ac.createStereoPanner() : null;
+  src.buffer = KOTO.get(f); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.6);
+  if (p) { p.pan.value = (i - 6) / 12; src.connect(g).connect(p).connect(musicBus); } else src.connect(g).connect(musicBus);
+  src.start(t); src.stop(t + 2.7);
+}
+function taiko(t, vol, high) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.frequency.setValueAtTime(high ? 180 : 105, t); o.frequency.exponentialRampToValueAtTime(high ? 120 : 44, t + 0.35);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + (high ? 0.25 : 0.7));
+  o.connect(g).connect(musicBus); o.start(t); o.stop(t + 0.8);
+  const n = ac.createBufferSource(), f = ac.createBiquadFilter(), ng = ac.createGain();
+  n.buffer = noiseBuf; f.type = 'lowpass'; f.frequency.value = high ? 2200 : 500; ng.gain.setValueAtTime(vol * 0.5, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+  n.connect(f).connect(ng).connect(musicBus); n.start(t, Math.random() * 0.3); n.stop(t + 0.1);
+}
+function shime(t, vol) { // small high drum ticks when you are being chased
+  const n = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  n.buffer = noiseBuf; f.type = 'bandpass'; f.frequency.value = 2600; f.Q.value = 4;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+  n.connect(f).connect(g).connect(musicBus); n.start(t, Math.random() * 0.3); n.stop(t + 0.06);
+}
+function shakuhachi(i, t, dur) { // breathy bamboo flute: a sine with late vibrato plus breath noise
+  const f = SCALE.at(i), o = ac.createOscillator(), lfo = ac.createOscillator(), lg = ac.createGain(), g = ac.createGain();
+  o.frequency.setValueAtTime(f * 0.97, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.25);
+  lfo.frequency.value = 5; lg.gain.setValueAtTime(0, t); lg.gain.linearRampToValueAtTime(f * 0.012, t + dur * 0.6);
+  lfo.connect(lg).connect(o.frequency);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.09, t + 0.35); g.gain.setValueAtTime(0.09, t + dur - 0.5); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(musicBus);
+  const n = ac.createBufferSource(), bf = ac.createBiquadFilter(), ng = ac.createGain();
+  n.buffer = noiseBuf; n.loop = true; bf.type = 'bandpass'; bf.frequency.value = f * 2; bf.Q.value = 6;
+  ng.gain.setValueAtTime(0.0001, t); ng.gain.exponentialRampToValueAtTime(0.05, t + 0.15); ng.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  n.connect(bf).connect(ng).connect(musicBus);
+  for (const x of [o, lfo, n]) { x.start(t); x.stop(t + dur + 0.05); }
+}
+function music() {
+  if (!ac || !musicBus || !musicOn) return;
+  if (nextNote < ac.currentTime) nextNote = ac.currentTime + 0.05;
+  const tense = S.live && guards.some(g => g.state === 'chase' || g.state === 'drag');
+  while (nextNote < ac.currentTime + 0.3) {
+    const t = nextNote, b = noteN % 8, bar = Math.floor(noteN / 8);
+    if (b === 0) koto([0, 0, 3, 2].at(bar % 4), t, 0.5);
+    if (b === 0 || (tense && b % 2 === 0)) taiko(t, tense ? 0.55 : 0.45);
+    if (bar % 4 === 3 && (b === 5 || b === 6)) taiko(t, 0.35, true);
+    if (tense) shime(t, b % 2 ? 0.06 : 0.1);
+    if (Math.random() < (b % 2 ? 0.3 : 0.6) + (tense ? 0.15 : 0)) {
+      mel = Math.max(4, Math.min(11, mel + [-2, -1, -1, 0, 1, 1, 2].at(Math.floor(Math.random() * 7))));
+      if (Math.random() < 0.18) koto(mel - 1, t - 0.07, 0.18);
+      koto(mel, t, 0.32);
+    }
+    if (b === 0 && bar % 8 === 4 && !tense) shakuhachi(Math.max(5, mel - 1), t + 0.2, 4);
+    nextNote += 60 / (tense ? 88 : 66) / 2; noteN++;
+  }
+}
+setInterval(music, 100);
+function setMusic(on) {
+  musicOn = on; $('music').setAttribute('aria-pressed', on);
+  try { localStorage.setItem('mc-music', on ? 'on' : 'off'); } catch (e) {}
+  if (musicBus) musicBus.gain.setTargetAtTime(on ? 0.55 : 0, ac.currentTime, 0.2);
+}
 function thud(vol, pan, freq, low) {
   if (!ac || vol < 0.01) return;
   const t = ac.currentTime, src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
@@ -462,11 +603,44 @@ addEventListener('keyup', e => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
 let drag = false;
 const lockMouse = () => { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) {} };
-canvas.addEventListener('mousedown', () => { drag = true; audio(); if (S.live && document.pointerLockElement !== canvas) lockMouse(); });
+canvas.addEventListener('mousedown', () => { if (document.body.classList.contains('touch') && T.move) return; drag = true; audio(); if (S.live && document.pointerLockElement !== canvas) lockMouse(); });
 addEventListener('mouseup', () => drag = false);
 addEventListener('mousemove', e => {
   if (document.pointerLockElement === canvas || drag) { S.yaw -= e.movementX * 0.0028; S.pitch = Math.max(0.1, Math.min(0.95, S.pitch + e.movementY * 0.002)); }
 });
+// touch: left thumb is a floating joystick, right thumb drags the camera
+const T = { move: null, look: null, jx: 0, jy: 0, sprint: false };
+if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
+canvas.addEventListener('pointerdown', e => {
+  if (e.pointerType !== 'touch') return;
+  e.preventDefault(); audio(); document.body.classList.add('touch');
+  if (e.clientX < innerWidth * 0.5 && !T.move) {
+    T.move = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    const st = $('stick'); st.style.left = e.clientX + 'px'; st.style.top = e.clientY + 'px'; st.style.display = 'block';
+  } else if (!T.look) T.look = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+});
+canvas.addEventListener('pointermove', e => {
+  if (T.move && e.pointerId === T.move.id) {
+    let dx = (e.clientX - T.move.x) / 55, dy = (e.clientY - T.move.y) / 55; const m = Math.hypot(dx, dy);
+    if (m > 1) { dx /= m; dy /= m; }
+    T.jx = dx; T.jy = dy; $('stick').firstChild.style.transform = `translate(${dx * 38}px,${dy * 38}px)`;
+  } else if (T.look && e.pointerId === T.look.id) {
+    S.yaw -= (e.clientX - T.look.x) * 0.007; S.pitch = Math.max(0.1, Math.min(0.95, S.pitch + (e.clientY - T.look.y) * 0.004));
+    T.look.x = e.clientX; T.look.y = e.clientY;
+  }
+});
+const endTouch = e => {
+  if (T.move && e.pointerId === T.move.id) { T.move = null; T.jx = T.jy = 0; $('stick').style.display = 'none'; $('stick').firstChild.style.transform = ''; }
+  if (T.look && e.pointerId === T.look.id) T.look = null;
+};
+canvas.addEventListener('pointerup', endTouch); canvas.addEventListener('pointercancel', endTouch);
+const sp = $('tSprint');
+sp.addEventListener('pointerdown', e => { e.preventDefault(); T.sprint = true; sp.classList.add('on'); });
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) sp.addEventListener(ev, () => { T.sprint = false; sp.classList.remove('on'); });
+$('tFree').addEventListener('pointerdown', e => { e.preventDefault(); if (S.grabbed) struggle(); });
+addEventListener('contextmenu', e => { if (document.body.classList.contains('touch')) e.preventDefault(); });
+
 for (const b of document.querySelectorAll('.levels button')) b.onclick = () => {
   for (const o of document.querySelectorAll('.levels button')) o.setAttribute('aria-pressed', o === b);
   level = b.dataset.level; cfg = LEVELS[level]; build(Math.floor(Math.random() * 1e6));
@@ -475,7 +649,7 @@ for (const b of document.querySelectorAll('.levels button')) b.onclick = () => {
 // ---------- game flow ----------
 function begin() {
   audio(); $('start').hidden = true; $('end').hidden = true; $('map').hidden = false;
-  S.live = true; canvas.focus(); lockMouse();
+  S.live = true; canvas.focus(); if (!document.body.classList.contains('touch')) lockMouse();
   hint(`The Golden Gate is on the north side. ${guards.length} guard${guards.length === 1 ? ' is' : 's are'} on patrol, so listen for heavy footsteps.`, 5000);
 }
 function finish(win, title, text) {
@@ -487,7 +661,7 @@ function finish(win, title, text) {
 }
 function die(kind, gate) {
   if (S.dying || S.winning) return;
-  S.dying = { kind, t: 0, gate }; S.grabbed = null; $('grab').hidden = true;
+  S.dying = { kind, t: 0, gate }; S.grabbed = null; $('grab').hidden = true; document.body.classList.remove('grabbed');
   if (kind === 'eaten') { tone(140, 0.25, 'square', 0.25, 60); thud(0.9, 0, 500, 70); } else splash();
 }
 function openGate(g) {
@@ -506,7 +680,7 @@ function struggle() {
   S.escape += cfg.escape / (1 + 0.25 * (S.grabs - 1));
   thud(0.25, 0, 1200);
   if (S.escape >= 1) {
-    const g = S.grabbed; S.grabbed = null; $('grab').hidden = true;
+    const g = S.grabbed; S.grabbed = null; $('grab').hidden = true; document.body.classList.remove('grabbed');
     g.state = 'stunned'; g.t = 3; g.path = [];
     const dx = S.x - g.x, dz = S.z - g.z, d = Math.hypot(dx, dz) || 1; S.x += dx / d * 1.4; S.z += dz / d * 1.4; collide(S);
     S.grace = 2.5; tone(520, 0.15, 'triangle', 0.2, 880);
@@ -514,7 +688,7 @@ function struggle() {
   }
 }
 function grab(g) {
-  S.grabbed = g; S.escape = 0; S.grabs++; g.state = 'drag';
+  S.grabbed = g; S.escape = 0; S.grabs++; g.state = 'drag'; document.body.classList.add('grabbed');
   // the guard heads for the nearest pond gate
   const room = roomAt(g.x, g.z);
   const path = bfs(room, r => r.edges.includes('pond')) || [room];
@@ -525,6 +699,8 @@ function grab(g) {
 }
 const fmt = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 $('go').onclick = begin;
+$('music').setAttribute('aria-pressed', musicOn);
+$('music').onclick = () => { audio(); setMusic(!musicOn); };
 $('again').onclick = () => { build(hive.seed); begin(); };
 $('restart').onclick = () => { build(hive.seed); begin(); };
 const fresh = () => { build(Math.floor(Math.random() * 1e6)); begin(); };
@@ -586,7 +762,7 @@ function updateGuards(dt) {
       if (g.step <= 0) {
         g.step = 0.5;
         const v = Math.max(0, 1 - d / 34) ** 2 * 0.9, clear = rayHit(g.x, g.z, S.x, S.z) >= 0.999;
-        thud(v, panOf(g.x, g.z), clear ? 520 : 240, 58);
+        playStep(true, v * 1.3, panOf(g.x, g.z), !clear);
       }
     }
     const m = g.mesh; m.position.set(g.x, 0, g.z); m.rotation.y = g.face;
@@ -634,7 +810,10 @@ window.__hive = {
   stop() { S.auto = false; S.pts = null; },
   runAway() { const g = gates.find(g => g.isOpen); const path = bfs(g.room, r => r !== g.room && Math.hypot(r.x - g.mx, r.z - g.mz) > 14); S.auto = true; S.pts = roomPoints(path); S.wp = 0; },
   meetGuard() { const g = guards[0]; S.x = g.x - Math.sin(g.face) * 2.5; S.z = g.z - Math.cos(g.face) * 2.5; collide(S); S.room = roomAt(S.x, S.z); },
-  struggle
+  struggle,
+  touch: T,
+  xz: () => [Math.round(S.x * 10) / 10, Math.round(S.z * 10) / 10, Math.round(S.yaw * 100) / 100],
+  music: () => ({ on: musicOn, notes: noteN, ctx: ac && ac.state })
 };
 
 // ---------- minimap, always north-up ----------
@@ -673,7 +852,7 @@ function frame(now) {
   if (slow) S.slow -= real;
   const k0 = slow ? Math.min(1, S.slow / 0.4) : 0, wdt = real * (1 - (1 - SLOW_WORLD) * Math.min(1, k0 * 3)), dt = slow ? real * SLOW_PLAYER : real;
   document.body.classList.toggle('slowmo', slow);
-  camera.fov = 62 - (slow ? 8 * Math.min(1, k0 * 3) : 0); camera.updateProjectionMatrix();
+  camera.fov = baseFov - (slow ? 8 * Math.min(1, k0 * 3) : 0); camera.updateProjectionMatrix();
   if (S.live && (S.spawn -= real) <= 0 && !S.dying && !S.winning) { S.spawn = cfg.every; reinforce(); }
   if (S.live) {
     S.t += dt; S.grace = Math.max(0, S.grace - dt);
@@ -682,18 +861,19 @@ function frame(now) {
     if (!S.grabbed && !S.dying && !S.winning) {
       if (keys.has('ArrowLeft')) S.yaw += 2.2 * dt;
       if (keys.has('ArrowRight')) S.yaw -= 2.2 * dt;
-      const f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
-      const s = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+      const f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) - T.jy;
+      const s = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0) + T.jx;
       let mx = -Math.sin(S.yaw) * f + Math.cos(S.yaw) * s, mz = -Math.cos(S.yaw) * f - Math.sin(S.yaw) * s;
       if (S.auto && S.pts && S.wp < S.pts.length) {
         const [tx, tz] = S.pts[S.wp], dx = tx - S.x, dz = tz - S.z, d = Math.hypot(dx, dz);
         if (d < 0.6 && S.wp < S.pts.length - 1) S.wp++;
         if (d > 0.3) { mx = dx / d; mz = dz / d; }
       }
-      const len = Math.hypot(mx, mz), sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
+      const len = Math.hypot(mx, mz), sprint = keys.has('ShiftLeft') || keys.has('ShiftRight') || T.sprint;
       let speed = 5.5;
       if (sprint && len && S.stam > 0) { speed = 9; S.stam = Math.max(0, S.stam - dt / 3); } else S.stam = Math.min(1, S.stam + dt / 5);
-      if (len) { S.x += mx / len * speed * dt; S.z += mz / len * speed * dt; moving = speed; turn(S, Math.atan2(-mx, -mz), dt * 1.2); }
+      const throttle = Math.min(1, len);
+      if (len > 0.08) { S.x += mx / len * speed * throttle * dt; S.z += mz / len * speed * throttle * dt; moving = speed * throttle; turn(S, Math.atan2(-mx, -mz), dt * 1.2); }
       collide(S);
       for (const g of gates) {
         if (g.type === 'entry') continue;
@@ -712,7 +892,7 @@ function frame(now) {
       }
     }
     S.noise = moving ? (moving > 6 ? cfg.hear * 1.8 : cfg.hear) : 0;
-    if (moving) { S.step -= dt * moving / 2.6; if (S.step <= 0) { S.step = 0.5; thud(moving > 6 ? 0.18 : 0.1, 0, 1500); } }
+    if (moving) { S.step -= dt * moving / 2.6; if (S.step <= 0) { S.step = 0.5; playStep(false, moving > 6 ? 0.42 : 0.26, 0, false); } }
     const room = roomAt(S.x, S.z);
     if (room && room !== S.room) { S.room = room; if (!S.visited.has(room)) { S.visited.add(room); $('rooms').textContent = S.visited.size; } updateHeat(); }
     updateGuards(wdt);
@@ -753,7 +933,8 @@ function frame(now) {
   drawMap();
   requestAnimationFrame(frame);
 }
-function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+let baseFov = 62;
+function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; baseFov = w < h ? 80 : 62; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
 build(Math.floor(Math.random() * 1e6));
 requestAnimationFrame(frame);
