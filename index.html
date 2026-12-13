@@ -1,0 +1,762 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hive Run greybox</title>
+<meta name="claude:search" content="Hive Run is a playable 3D prototype of an original honeycomb maze game. You guide a contestant through connected hexagonal rooms toward the one Golden Gate on the far side, while guards chase you and drag you toward gates that open onto crocodile ponds. It looks like a warm amber wooden hive seen from a third-person camera, with a north-up minimap, a warm and cold hint meter and footstep sounds. A browser maze and stealth game prototype built with Three.js.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Nunito:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#14212b;--ink:#fdf3df;--gold:#ffc23d;--teal:#2bb3a3;--red:#ff5a4e}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;overflow:hidden}
+#game{position:fixed;inset:0}
+canvas#view{display:block;width:100%;height:100%;outline:none}
+.hud{position:fixed;left:12px;top:12px;display:flex;flex-direction:column;gap:6px;pointer-events:none;max-width:calc(100% - 260px)}
+.hud h1{font:800 26px/1.05 "Baloo 2",sans-serif;margin:0;color:var(--gold);text-shadow:0 2px 0 #00000088}
+.stats{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:#0b151ccc;border-radius:10px;padding:4px 10px;font-size:14px}
+.chip b{color:var(--gold)}
+#heat{font-weight:700;transition:background .3s}
+.bar{width:160px;height:8px;background:#0b151ccc;border-radius:6px;overflow:hidden}
+.bar i{display:block;height:100%;width:100%;background:var(--teal)}
+.btns{position:fixed;right:12px;top:12px;display:flex;gap:8px}
+button{font:700 15px Nunito,sans-serif;min-height:44px;padding:0 16px;border-radius:12px;border:0;background:#0b151ce0;color:var(--ink);cursor:pointer}
+button:hover{background:#21323e}
+button:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+button.main{background:var(--gold);color:#2a1a05;font-size:18px;padding:0 26px}
+button.main:hover{background:#ffd26b}
+.levels{display:flex;gap:8px;margin:0 0 16px;flex-wrap:wrap}
+.levels button{background:#0b151c;flex:1}
+.levels button[aria-pressed=true]{background:var(--teal);color:#06201d}
+#map{position:fixed;right:12px;bottom:12px;width:200px;height:200px;background:#0b151cd8;border-radius:14px}
+#map[hidden]{display:none}
+.overlay{position:fixed;inset:0;display:grid;place-items:center;background:#0b151cb8;padding:16px;overflow:auto}
+.overlay[hidden]{display:none}
+.card{background:#1d2e3a;border-radius:20px;padding:24px 26px;max-width:560px;width:100%;box-shadow:0 20px 60px #0008}
+.card h2{font:800 42px/1.05 "Baloo 2",sans-serif;margin:0 0 8px;color:var(--gold)}
+.card.lose h2{color:var(--red)}
+.card p{margin:0 0 12px}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0 0 16px;font-size:15px}
+kbd{font:700 13px Nunito,sans-serif;background:#0b151c;border-radius:6px;padding:2px 7px;white-space:nowrap}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.note{font-size:13px;opacity:.75;margin-top:12px}
+.hint{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);background:#0b151ccc;border-radius:10px;padding:6px 14px;font-size:15px;pointer-events:none;text-align:center;max-width:calc(100% - 250px);transition:opacity .4s}
+.hint.alarm{background:#8a1f18e6;font-weight:700}
+#grab{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);background:#8a1f18e6;border-radius:16px;padding:12px 20px;text-align:center;pointer-events:none}
+#grab[hidden]{display:none}
+#grab b{display:block;font:800 26px/1.1 "Baloo 2",sans-serif}
+#grab .bar{width:240px;height:12px;margin:8px auto 0}
+#grab .bar i{background:var(--gold);width:0}
+@media(max-width:600px){#map{width:130px;height:130px}.hint{max-width:calc(100% - 160px);font-size:13px}.hud{max-width:calc(100% - 24px)}}
+body.slowmo #game{filter:saturate(.55) contrast(1.1) sepia(.25)}
+body.slowmo #game::after{content:"";position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 160px 40px #0a2a3acc}
+@media(prefers-reduced-motion:reduce){.hint{transition:none}}
+</style>
+</head>
+<body>
+<div id="game"><canvas id="view" tabindex="0" aria-label="Hive Run 3D view"></canvas></div>
+
+<div class="hud">
+  <h1>Hive Run</h1>
+  <div class="stats">
+    <span class="chip">Time <b id="time">0:00</b></span>
+    <span class="chip">Rooms <b id="rooms">1</b>/<span id="total">0</span></span>
+    <span class="chip" id="heat">Golden breeze: cold</span>
+  </div>
+  <div class="bar" title="Sprint stamina"><i id="stam"></i></div>
+</div>
+<div class="btns">
+  <button id="restart" type="button">Restart</button>
+  <button id="newhive" type="button">New hive</button>
+</div>
+<canvas id="map" width="400" height="400" aria-label="North-up minimap of rooms you have visited" hidden></canvas>
+<div class="hint" id="hint">Find the Golden Gate on the north side. Every other gate opens onto a crocodile pond.</div>
+<div id="grab" hidden><b>Grabbed!</b>Mash E or Space to break free<div class="bar"><i id="esc"></i></div></div>
+
+<div class="overlay" id="start">
+  <div class="card">
+    <h2>Hive Run</h2>
+    <p>Cross the honeycomb to the one Golden Gate on the north side. Other gates swing open onto crocodile ponds, and guards will try to shove you through them.</p>
+    <div class="levels" role="group" aria-label="Difficulty">
+      <button type="button" data-level="easy">Easy · 1 guard</button>
+      <button type="button" data-level="normal" aria-pressed="true">Normal · 3 guards</button>
+      <button type="button" data-level="hard">Hard · 5 guards</button>
+    </div>
+    <div class="keys">
+      <kbd>W A S D</kbd><span>Move (mouse or <kbd>← →</kbd> to turn)</span>
+      <kbd>Shift</kbd><span>Sprint. Louder, so guards hear you from further away</span>
+      <kbd>E / Space</kbd><span>Mash to break free when a guard grabs you</span>
+      <kbd>M</kbd><span>Show or hide the minimap</span>
+    </div>
+    <p>Hints: the <b>Golden breeze</b> meter turns warmer as you get closer, and a chime rings from the Golden Gate's direction. Heavy thumps are guard footsteps, so turn your sound on.</p>
+    <div class="row"><button class="main" id="go" type="button">Enter the hive</button></div>
+    <p class="note">Prototype, iteration 3: slo-mo escapes from pond gates and guards that roam and multiply.</p>
+  </div>
+</div>
+
+<div class="overlay" id="end" hidden>
+  <div class="card" id="endcard">
+    <h2 id="endtitle">You made it!</h2>
+    <p id="endtext"></p>
+    <div class="row"><button class="main" id="again" type="button">Try this hive again</button><button id="next" type="button">New hive</button><button id="menu" type="button">Change difficulty</button></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+<script>
+{
+const SLOW_TIME = 2.6, SLOW_WORLD = 0.3, SLOW_PLAYER = 0.8;
+const R = 7, DOOR = 2.8, WALL_H = 4.4, THICK = 0.5, PR = 0.5;
+const SQ3 = Math.sqrt(3);
+const DIRS = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
+const LEVELS = {
+  easy:   { cols: 6, rows: 6, ponds: 4, guards: 1, max: 2, every: 60, chase: 4.4, hear: 7,  escape: 0.17 },
+  normal: { cols: 7, rows: 7, ponds: 6, guards: 3, max: 5, every: 40, chase: 5.1, hear: 9,  escape: 0.13 },
+  hard:   { cols: 8, rows: 8, ponds: 8, guards: 5, max: 8, every: 25, chase: 5.8, hear: 11, escape: 0.10 }
+};
+let level = 'normal', cfg = LEVELS.normal;
+const $ = id => document.getElementById(id);
+
+// ---------- seeded random ----------
+const rng = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+const key = (q, r) => q + ',' + r;
+const center = (q, r) => ({ x: R * SQ3 * (q + r / 2), z: R * 1.5 * r });
+
+// ---------- maze generation ----------
+function makeHive(seed) {
+  const rand = rng(seed), COLS = cfg.cols, ROWS = cfg.rows;
+  const rooms = new Map();
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    const q = c - (r - (r & 1)) / 2;
+    rooms.set(key(q, r), { q, r, c, ...center(q, r), edges: Array(6).fill('wall') });
+  }
+  const nb = (room, d) => rooms.get(key(room.q + DIRS[d][0], room.r + DIRS[d][1]));
+  const open = (a, d, type) => { a.edges[d] = type; const b = nb(a, d); if (b) b.edges[(d + 3) % 6] = type; };
+  const sr = ROWS - 1, startRoom = rooms.get(key(Math.floor(COLS / 2) - (sr - (sr & 1)) / 2, sr));
+  const seen = new Set([startRoom]), stack = [startRoom];
+  while (stack.length) {
+    const cur = stack.at(-1);
+    const opts = [0,1,2,3,4,5].filter(d => { const n = nb(cur, d); return n && !seen.has(n); });
+    if (!opts.length) { stack.pop(); continue; }
+    const d = opts[Math.floor(rand() * opts.length)];
+    open(cur, d, 'open'); const n = nb(cur, d); seen.add(n); stack.push(n);
+  }
+  for (const room of rooms.values()) for (let d = 0; d < 3; d++)
+    if (room.edges[d] === 'wall' && nb(room, d) && rand() < 0.18) open(room, d, 'open');
+  const rim = [];
+  for (const room of rooms.values()) for (let d = 0; d < 6; d++) if (!nb(room, d)) rim.push([room, d]);
+  const north = rim.filter(([rm, d]) => rm.r === 0 && (d === 1 || d === 2) && Math.abs(rm.c - COLS / 2) < COLS / 2 - 1);
+  const [goldRoom, goldDir] = north[Math.floor(rand() * north.length)];
+  goldRoom.edges[goldDir] = 'gold';
+  startRoom.edges[5] = 'entry';
+  const pool = rim.filter(([rm, d]) => rm.edges[d] === 'wall' && rm !== startRoom && rm !== goldRoom);
+  pool.sort((a, b) => (a[0].r + rand() * 4) - (b[0].r + rand() * 4));
+  const ponds = [];
+  for (const [rm, d] of pool) {
+    if (ponds.length >= cfg.ponds) break;
+    if (ponds.some(([o]) => o === rm)) continue;
+    rm.edges[d] = 'pond'; ponds.push([rm, d]);
+  }
+  return { seed, rooms, startRoom, goldRoom, goldDir, nb, rand };
+}
+// breadth-first search over open doorways
+function bfs(from, done) {
+  const prev = new Map([[from, null]]), q = [from];
+  while (q.length) {
+    const cur = q.shift();
+    if (done && done(cur)) { const path = []; for (let c = cur; c; c = prev.get(c)) path.unshift(c); return path; }
+    for (let d = 0; d < 6; d++) { const n = hive.nb(cur, d); if (n && cur.edges[d] === 'open' && !prev.has(n)) { prev.set(n, cur); q.push(n); } }
+  }
+  return done ? null : prev;
+}
+function roomPoints(path) { // rooms to walk points: the doorway, then the room centre
+  const pts = [];
+  for (let i = 1; i < path.length; i++) { const a = path[i - 1], b = path[i]; pts.push([(a.x + b.x) / 2, (a.z + b.z) / 2], [b.x, b.z]); }
+  return pts;
+}
+
+// ---------- three.js scene ----------
+const canvas = $('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1b3442);
+scene.fog = new THREE.Fog(0x1b3442, 20, 75);
+const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 300);
+scene.add(new THREE.HemisphereLight(0xfff1d6, 0x3a2a1a, 0.6));
+const sun = new THREE.DirectionalLight(0xffe2b0, 0.75); sun.position.set(30, 60, 20); scene.add(sun);
+
+const mat = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, flatShading: true });
+const M = {
+  floor: mat(0xb8864a), floorAlt: mat(0xa87a42), wall: mat(0xf0d29a), cap: mat(0xb07636), pillar: mat(0x8a5527),
+  gate: mat(0x9c5a2a), entry: mat(0x6f7f88), jetty: mat(0x7a5232),
+  water: new THREE.MeshStandardMaterial({ color: 0x1f6f73, roughness: 0.25, metalness: 0.1 }),
+  goldFrame: new THREE.MeshStandardMaterial({ color: 0xffc23d, emissive: 0xffa000, emissiveIntensity: 0.6, roughness: 0.4 }),
+  goldPath: new THREE.MeshStandardMaterial({ color: 0xffd25e, emissive: 0xffa000, emissiveIntensity: 0.35 }),
+  pondGlow: new THREE.MeshBasicMaterial({ color: 0x4fbfb2 }),
+  body: mat(0xff6b2c), head: mat(0xffe0bd), helmet: mat(0x2b6cff),
+  vest: mat(0x16a493), glove: mat(0xff7ab0), cap2: mat(0x0f5a52),
+  croc: mat(0x3d7a35), crocBelly: mat(0x9fc46a), eye: new THREE.MeshBasicMaterial({ color: 0xffffff }), pupil: new THREE.MeshBasicMaterial({ color: 0x111111 }), tooth: mat(0xffffff)
+};
+
+let world = null, hive = null, segs = [], gates = [], guards = [], crocs = [], distGold = new Map();
+
+function wall(ax, az, bx, bz) {
+  const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(len, WALL_H, THICK), M.wall);
+  mesh.position.set((ax + bx) / 2, WALL_H / 2, (az + bz) / 2); mesh.rotation.y = -Math.atan2(dz, dx);
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(len, 0.3, THICK + 0.15), M.cap);
+  cap.position.set(mesh.position.x, WALL_H + 0.15, mesh.position.z); cap.rotation.y = mesh.rotation.y;
+  world.add(mesh, cap);
+  const s = { ax, az, bx, bz, off: false }; segs.push(s); return s;
+}
+
+function makeCroc() {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.45, 2.2), M.croc); body.position.z = 0.2;
+  const belly = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.12, 2.0), M.crocBelly); belly.position.set(0, -0.22, 0.2);
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.3, 1.4), M.croc); tail.position.set(0, 0, 1.9);
+  const snout = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.28, 1.1), M.croc); snout.position.set(0, -0.02, -1.4);
+  const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.12, 1.0), M.crocBelly); jaw.position.set(0, -0.2, -1.35);
+  g.add(body, belly, tail, snout, jaw);
+  for (const s of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), M.eye); eye.position.set(0.24 * s, 0.3, -0.75);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), M.pupil); pupil.position.set(0.24 * s, 0.33, -0.9);
+    const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.16, 4), M.tooth); tooth.position.set(0.28 * s, -0.18, -1.7); tooth.rotation.x = Math.PI;
+    g.add(eye, pupil, tooth);
+    for (const z of [-0.5, 0.9]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.2, 0.35), M.croc); leg.position.set(0.55 * s, -0.2, z); g.add(leg); }
+  }
+  g.userData.jaw = jaw;
+  return g;
+}
+
+function badge(txt, color) {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d'); x.fillStyle = color; x.beginPath(); x.arc(32, 32, 28, 0, 7); x.fill();
+  x.fillStyle = '#fff'; x.font = 'bold 42px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(txt, 32, 35);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false })); s.scale.set(0.8, 0.8, 1); s.position.y = 3.1; s.visible = false; return s;
+}
+function makeGuard() {
+  const g = new THREE.Group();
+  const legs = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.55, 0.8, 10), M.cap2); legs.position.y = 0.4;
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.6, 1.1, 10), M.vest); body.position.y = 1.3;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.4, 14, 10), M.head); head.position.y = 2.15;
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.22, 12), M.cap2); cap.position.y = 2.45;
+  const brim = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.06, 0.4), M.cap2); brim.position.set(0, 2.38, -0.4);
+  g.add(legs, body, head, cap, brim);
+  for (const s of [-1, 1]) { const glove = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), M.glove); glove.position.set(0.8 * s, 1.3, -0.2); g.add(glove); }
+  const q = badge('?', '#e0a400'), ex = badge('!', '#d8322a'); g.add(q, ex);
+  g.userData = { q, ex, body };
+  return g;
+}
+
+function build(seed, opts = {}) {
+  if (world) scene.remove(world);
+  world = new THREE.Group(); scene.add(world);
+  hive = makeHive(seed); segs = []; gates = []; guards = []; crocs = [];
+  const floorGeo = new THREE.CylinderGeometry(R + 0.05, R + 0.05, 0.4, 6);
+  const corners = new Map();
+  for (const room of hive.rooms.values()) {
+    const f = new THREE.Mesh(floorGeo, (room.q + room.r * 2) % 3 ? M.floor : M.floorAlt);
+    f.position.set(room.x, -0.2, room.z); world.add(f);
+    for (let k = 0; k < 6; k++) {
+      const a = (30 + 60 * k) * Math.PI / 180, cx = room.x + R * Math.cos(a), cz = room.z + R * Math.sin(a);
+      corners.set(Math.round(cx * 10) + ':' + Math.round(cz * 10), [cx, cz]);
+    }
+    for (let d = 0; d < 6; d++) {
+      const n = hive.nb(room, d);
+      if (n && d >= 3) continue;
+      const type = room.edges[d];
+      const o = center(room.q + DIRS[d][0], room.r + DIRS[d][1]);
+      const nx = o.x - room.x, nz = o.z - room.z, L = Math.hypot(nx, nz);
+      const ux = nx / L, uz = nz / L, tx = -uz, tz = ux;
+      const mx = room.x + ux * L / 2, mz = room.z + uz * L / 2;
+      const p0 = [mx - tx * R / 2, mz - tz * R / 2], p1 = [mx + tx * R / 2, mz + tz * R / 2];
+      if (type === 'wall') { wall(p0[0], p0[1], p1[0], p1[1]); continue; }
+      const d0 = [mx - tx * DOOR / 2, mz - tz * DOOR / 2], d1 = [mx + tx * DOOR / 2, mz + tz * DOOR / 2];
+      wall(p0[0], p0[1], d0[0], d0[1]); wall(d1[0], d1[1], p1[0], p1[1]);
+      const rot = -Math.atan2(tz, tx);
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(DOOR, 0.9, THICK), M.wall);
+      lintel.position.set(mx, WALL_H - 0.45, mz); lintel.rotation.y = rot; world.add(lintel);
+      if (type === 'open') continue;
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(DOOR, WALL_H - 0.9, 0.25), type === 'entry' ? M.entry : M.gate);
+      panel.position.set(mx, (WALL_H - 0.9) / 2, mz); panel.rotation.y = rot; world.add(panel);
+      const seg = { ax: d0[0], az: d0[1], bx: d1[0], bz: d1[1], off: false }; segs.push(seg);
+      const g = { type, ax: d0[0], az: d0[1], bx: d1[0], bz: d1[1], hx: d0[0], hz: d0[1], mx, mz, ux, uz, tx, tz, room, d, seg, panel, open: 0, isOpen: false };
+      gates.push(g);
+      if (type === 'gold') {
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(DOOR + 0.5, 0.35, THICK + 0.2), M.goldFrame);
+        frame.position.set(mx, WALL_H - 0.95, mz); frame.rotation.y = rot; world.add(frame);
+        const lamp = new THREE.PointLight(0xffb347, 0.9, 14); lamp.position.set(mx - ux * 2, 3, mz - uz * 2); world.add(lamp);
+        const path = new THREE.Mesh(new THREE.BoxGeometry(DOOR, 0.3, 8), M.goldPath);
+        path.position.set(mx + ux * 4.2, -0.15, mz + uz * 4.2); path.rotation.y = -Math.atan2(uz, ux) + Math.PI / 2; world.add(path);
+      }
+      if (type === 'pond') {
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(DOOR, 0.05, 0.25), M.pondGlow);
+        strip.position.set(mx - ux * 0.25, 0.03, mz - uz * 0.25); strip.rotation.y = rot; world.add(strip);
+        const jetty = new THREE.Mesh(new THREE.BoxGeometry(DOOR, 0.3, 4.5), M.jetty);
+        jetty.position.set(mx + ux * 2.4, -0.2, mz + uz * 2.4); jetty.rotation.y = -Math.atan2(uz, ux) + Math.PI / 2; world.add(jetty);
+        for (const side of [-1, 1]) {
+          const mesh = makeCroc(); world.add(mesh);
+          const hx = mx + ux * 6.5 + tx * side * 1.5, hz = mz + uz * 6.5 + tz * side * 1.5;
+          crocs.push({ mesh, gate: g, x: hx, z: hz, y: -1.35, home: [hx, hz], face: Math.atan2(ux, uz), t: Math.random() * 6 });
+        }
+      }
+    }
+  }
+  const pillarGeo = new THREE.CylinderGeometry(0.45, 0.45, WALL_H + 0.4, 8);
+  for (const [cx, cz] of corners.values()) { const p = new THREE.Mesh(pillarGeo, M.pillar); p.position.set(cx, (WALL_H + 0.4) / 2, cz); world.add(p); }
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(500, 500), M.water);
+  water.rotation.x = -Math.PI / 2; water.position.y = -1.2; world.add(water);
+  // rooms-to-go from every room to the Golden Gate room, for the warm/cold hint
+  const prev = bfs(hive.goldRoom); distGold = new Map();
+  for (const room of prev.keys()) { let n = 0; for (let c = room; prev.get(c); c = prev.get(c)) n++; distGold.set(room, n); }
+  $('total').textContent = hive.rooms.size;
+  reset();
+  // guards start anywhere at least 3 rooms from the entrance; more arrive during the run
+  S.noGuards = opts.guards === 0;
+  const count = opts.guards ?? cfg.guards;
+  const fromStart = roomsAway(hive.startRoom), far = [...fromStart].filter(([, n]) => n >= 3).map(([r]) => r);
+  for (let i = 0; i < count && far.length; i++) spawnGuard(far.splice(Math.floor(hive.rand() * far.length), 1)[0]);
+}
+
+function roomsAway(from) { // room -> number of doorways from `from`
+  const prev = bfs(from), out = new Map();
+  for (const room of prev.keys()) { let n = 0; for (let c = room; prev.get(c); c = prev.get(c)) n++; out.set(room, n); }
+  return out;
+}
+function spawnGuard(room) {
+  const mesh = makeGuard(); world.add(mesh);
+  const g = { mesh, x: room.x, z: room.z, face: Math.random() * 6, state: 'patrol', path: [], t: 0, step: 0, last: null, lost: false };
+  guards.push(g); return g;
+}
+// a new guard walks in 2 to 4 rooms from the player, somewhere out of sight
+function reinforce() {
+  if (S.noGuards || guards.length >= cfg.max) return;
+  const near = [...roomsAway(S.room)].filter(([r, n]) => n >= 2 && n <= 4 && rayHit(S.x, S.z, r.x, r.z) < 1).map(([r]) => r);
+  if (!near.length) return;
+  const g = spawnGuard(near[Math.floor(Math.random() * near.length)]);
+  hint('You hear a door slam somewhere. Another guard has entered the hive.', 3500);
+  thud(0.5, panOf(g.x, g.z), 300, 50);
+}
+// patrols cross the whole hive, half the time heading somewhere near the player
+function patrolTarget(from) {
+  const all = [...hive.rooms.values()];
+  if (Math.random() < 0.5) { const near = [...roomsAway(S.room)].filter(([, n]) => n <= 3).map(([r]) => r); return near[Math.floor(Math.random() * near.length)]; }
+  return all[Math.floor(Math.random() * all.length)];
+}
+
+// ---------- player ----------
+const player = new THREE.Group();
+{
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, 1.1, 12), M.body); body.position.y = 0.75;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 12), M.head); head.position.y = 1.6;
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.39, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.helmet); helmet.position.y = 1.65;
+  const nose = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.1, 0.2), M.body); nose.position.set(0, 1.58, -0.38);
+  player.add(body, head, helmet, nose);
+}
+scene.add(player);
+
+const S = { x: 0, z: 0, y: 0, face: 0, yaw: 0, pitch: 0.5, stam: 1, t: 0, live: false, visited: new Set(), room: null };
+function reset() {
+  const s = hive.startRoom;
+  Object.assign(S, { x: s.x, z: s.z + R * 0.45, y: 0, face: 0, yaw: 0, stam: 1, t: 0, visited: new Set([s]), room: s, live: false, auto: false, pts: null, wp: 0,
+    grabbed: null, escape: 0, grabs: 0, grace: 0, dying: null, winning: null, noise: 0, step: 0, heat: null, chime: 1.5, tilt: 0, slow: 0, spawn: cfg.every });
+  $('rooms').textContent = 1; $('grab').hidden = true; updateHeat(true);
+}
+
+// ---------- collision and geometry ----------
+function closest(s, x, z) {
+  const dx = s.bx - s.ax, dz = s.bz - s.az, l2 = dx * dx + dz * dz;
+  let t = ((x - s.ax) * dx + (z - s.az) * dz) / l2; t = Math.max(0, Math.min(1, t));
+  return [s.ax + dx * t, s.az + dz * t];
+}
+function collide(e) {
+  const rad = PR + THICK / 2;
+  for (let i = 0; i < 3; i++) for (const s of segs) {
+    if (s.off) continue;
+    const [cx, cz] = closest(s, e.x, e.z), dx = e.x - cx, dz = e.z - cz, d = Math.hypot(dx, dz);
+    if (d < rad && d > 1e-6) { e.x = cx + dx / d * rad; e.z = cz + dz / d * rad; }
+  }
+}
+function roomAt(x, z) {
+  let q = (SQ3 / 3 * x - z / 3) / R, r = (2 / 3 * z) / R, s = -q - r;
+  let rq = Math.round(q), rr = Math.round(r), rs = Math.round(s);
+  const dq = Math.abs(rq - q), dr = Math.abs(rr - r), ds = Math.abs(rs - s);
+  if (dq > dr && dq > ds) rq = -rr - rs; else if (dr > ds) rr = -rq - rs;
+  return hive.rooms.get(key(rq, rr));
+}
+function rayHit(ax, az, bx, bz) {
+  let best = 1;
+  for (const s of segs) {
+    if (s.off) continue;
+    const rx = bx - ax, rz = bz - az, sx = s.bx - s.ax, sz = s.bz - s.az, den = rx * sz - rz * sx;
+    if (Math.abs(den) < 1e-9) continue;
+    const t = ((s.ax - ax) * sz - (s.az - az) * sx) / den, u = ((s.ax - ax) * rz - (s.az - az) * rx) / den;
+    if (t > 0 && t < best && u >= -0.05 && u <= 1.05) best = t;
+  }
+  return best;
+}
+function turn(e, want, dt) { let diff = want - e.face; diff = Math.atan2(Math.sin(diff), Math.cos(diff)); e.face += diff * Math.min(1, dt * 10); }
+function follow(e, speed, dt) {
+  while (e.path.length) {
+    const [tx, tz] = e.path[0], dx = tx - e.x, dz = tz - e.z, d = Math.hypot(dx, dz);
+    if (d < 0.5) { e.path.shift(); continue; }
+    const k = Math.min(d, speed * dt);
+    e.x += dx / d * k; e.z += dz / d * k; turn(e, Math.atan2(-dx, -dz), dt);
+    return true;
+  }
+  return false;
+}
+
+// ---------- sound, synthesised in the browser ----------
+let ac = null, noiseBuf = null;
+function audio() {
+  try {
+    if (!ac) { ac = new (window.AudioContext || window.webkitAudioContext)(); noiseBuf = ac.createBuffer(1, ac.sampleRate * 0.5, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    if (ac.state === 'suspended') ac.resume().catch(() => {});
+  } catch (e) { ac = null; }
+}
+function out(pan) { if (ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); p.connect(ac.destination); return p; } return ac.destination; }
+function thud(vol, pan, freq, low) {
+  if (!ac || vol < 0.01) return;
+  const t = ac.currentTime, src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  src.buffer = noiseBuf; f.type = 'lowpass'; f.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+  src.connect(f).connect(g).connect(out(pan)); src.start(t, Math.random() * 0.3); src.stop(t + 0.15);
+  if (low) { const o = ac.createOscillator(), og = ac.createGain(); o.frequency.setValueAtTime(low, t); o.frequency.exponentialRampToValueAtTime(low * 0.6, t + 0.12); og.gain.setValueAtTime(vol * 0.9, t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.14); o.connect(og).connect(out(pan)); o.start(t); o.stop(t + 0.15); }
+}
+function tone(freq, dur, type = 'sine', vol = 0.2, slide = 0, pan = 0, when = 0) {
+  if (!ac) return;
+  const t = ac.currentTime + when, o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t); if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(out(pan)); o.start(t); o.stop(t + dur + 0.05);
+}
+function splash(pan = 0) { if (!ac) return; thud(0.8, pan, 1800); thud(0.6, pan, 900); tone(90, 0.5, 'sawtooth', 0.15, 50, pan); }
+function panOf(x, z) { const dx = x - S.x, dz = z - S.z, d = Math.hypot(dx, dz) || 1; return (dx * Math.cos(S.yaw) - dz * Math.sin(S.yaw)) / d; }
+
+// ---------- hints ----------
+let hintTimer = 0;
+function hint(text, ms = 3500, alarm = false) { const h = $('hint'); h.textContent = text; h.classList.toggle('alarm', alarm); h.style.opacity = 1; hintTimer = ms / 1000; }
+const HEAT = [[0, 'scorching, it is in this room!', '#e23b1c'], [2, 'hot', '#e0611c'], [4, 'warm', '#c98a1a'], [7, 'cool', '#2f7d9a'], [99, 'cold', '#28506a']];
+function updateHeat(first) {
+  const d = distGold.get(S.room) ?? 99, h = HEAT.find(([m]) => d <= m);
+  const trend = first || S.heat === null || d === 0 ? '' : d < S.heat ? ', getting warmer' : d > S.heat ? ', getting colder' : '';
+  $('heat').textContent = 'Golden breeze: ' + h[1] + trend; $('heat').style.background = h[2];
+  S.heat = d;
+}
+
+// ---------- input ----------
+const keys = new Set();
+addEventListener('keydown', e => {
+  keys.add(e.code);
+  if (e.code === 'KeyM' && S.live) $('map').hidden = !$('map').hidden;
+  if ((e.code === 'KeyE' || e.code === 'Space') && S.grabbed && !e.repeat) struggle();
+  if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
+});
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => keys.clear());
+let drag = false;
+const lockMouse = () => { try { const p = canvas.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } catch (e) {} };
+canvas.addEventListener('mousedown', () => { drag = true; audio(); if (S.live && document.pointerLockElement !== canvas) lockMouse(); });
+addEventListener('mouseup', () => drag = false);
+addEventListener('mousemove', e => {
+  if (document.pointerLockElement === canvas || drag) { S.yaw -= e.movementX * 0.0028; S.pitch = Math.max(0.1, Math.min(0.95, S.pitch + e.movementY * 0.002)); }
+});
+for (const b of document.querySelectorAll('.levels button')) b.onclick = () => {
+  for (const o of document.querySelectorAll('.levels button')) o.setAttribute('aria-pressed', o === b);
+  level = b.dataset.level; cfg = LEVELS[level]; build(Math.floor(Math.random() * 1e6));
+};
+
+// ---------- game flow ----------
+function begin() {
+  audio(); $('start').hidden = true; $('end').hidden = true; $('map').hidden = false;
+  S.live = true; canvas.focus(); lockMouse();
+  hint(`The Golden Gate is on the north side. ${guards.length} guard${guards.length === 1 ? ' is' : 's are'} on patrol, so listen for heavy footsteps.`, 5000);
+}
+function finish(win, title, text) {
+  S.live = false; keys.clear(); $('grab').hidden = true;
+  if (document.exitPointerLock && document.pointerLockElement) document.exitPointerLock();
+  $('endcard').className = 'card' + (win ? '' : ' lose');
+  $('endtitle').textContent = title; $('endtext').textContent = text;
+  $('end').hidden = false; $('again').focus();
+}
+function die(kind, gate) {
+  if (S.dying || S.winning) return;
+  S.dying = { kind, t: 0, gate }; S.grabbed = null; $('grab').hidden = true;
+  if (kind === 'eaten') { tone(140, 0.25, 'square', 0.25, 60); thud(0.9, 0, 500, 70); } else splash();
+}
+function openGate(g) {
+  if (g.isOpen) return;
+  g.isOpen = true; g.seg.off = true;
+  tone(220, 0.7, 'sawtooth', 0.08, 140, panOf(g.mx, g.mz)); thud(0.5, panOf(g.mx, g.mz), 400, 60);
+  if (g.type === 'pond') {
+    setTimeout(() => S.live && splash(panOf(g.mx, g.mz)), 350);
+    // the creak and splash bring nearby guards running
+    for (const gd of guards) if (gd.state !== 'drag' && gd.state !== 'stunned' && Math.hypot(gd.x - g.mx, gd.z - g.mz) < 32) {
+      gd.state = 'investigate'; gd.path = roomPoints(bfs(roomAt(gd.x, gd.z), r => r === g.room) || []).concat([[g.mx - g.ux * 2.5, g.mz - g.uz * 2.5]]);
+    }
+  }
+}
+function struggle() {
+  S.escape += cfg.escape / (1 + 0.25 * (S.grabs - 1));
+  thud(0.25, 0, 1200);
+  if (S.escape >= 1) {
+    const g = S.grabbed; S.grabbed = null; $('grab').hidden = true;
+    g.state = 'stunned'; g.t = 3; g.path = [];
+    const dx = S.x - g.x, dz = S.z - g.z, d = Math.hypot(dx, dz) || 1; S.x += dx / d * 1.4; S.z += dz / d * 1.4; collide(S);
+    S.grace = 2.5; tone(520, 0.15, 'triangle', 0.2, 880);
+    hint('You broke free! The guard is dazed for 3 seconds. Run!', 2500);
+  }
+}
+function grab(g) {
+  S.grabbed = g; S.escape = 0; S.grabs++; g.state = 'drag';
+  // the guard heads for the nearest pond gate
+  const room = roomAt(g.x, g.z);
+  const path = bfs(room, r => r.edges.includes('pond')) || [room];
+  const end = path.at(-1);
+  g.gate = gates.find(x => x.type === 'pond' && x.room === end);
+  g.path = roomPoints(path).concat([[g.gate.mx - g.gate.ux * 1.6, g.gate.mz - g.gate.uz * 1.6]]);
+  $('grab').hidden = false; tone(300, 0.2, 'square', 0.2, 180);
+}
+const fmt = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+$('go').onclick = begin;
+$('again').onclick = () => { build(hive.seed); begin(); };
+$('restart').onclick = () => { build(hive.seed); begin(); };
+const fresh = () => { build(Math.floor(Math.random() * 1e6)); begin(); };
+$('next').onclick = fresh; $('newhive').onclick = fresh;
+$('menu').onclick = () => { $('end').hidden = true; $('map').hidden = true; build(Math.floor(Math.random() * 1e6)); $('start').hidden = false; };
+
+// ---------- guards: patrol, alert, investigate, chase, grab and drag, stunned, search ----------
+function updateGuards(dt) {
+  const busy = S.dying || S.winning || !S.live;
+  for (const g of guards) {
+    const room = roomAt(g.x, g.z) || hive.startRoom;
+    const dx = S.x - g.x, dz = S.z - g.z, d = Math.hypot(dx, dz);
+    const sees = !busy && d < 18 && rayHit(g.x, g.z, S.x, S.z) >= 0.999;
+    const free = g.state !== 'drag' && g.state !== 'stunned';
+    if (free && !busy && !S.grabbed) {
+      if (sees && S.grace <= 0) {
+        if (g.state !== 'chase') tone(660, 0.12, 'square', 0.08, 0, panOf(g.x, g.z));
+        g.state = 'chase'; g.last = [S.x, S.z, S.room]; g.lost = false;
+      } else if (S.noise && d < S.noise && (g.state === 'patrol' || g.state === 'search')) { g.state = 'alert'; g.t = 0.9; g.last = [S.x, S.z, S.room]; }
+    }
+    let speed = 2.4;
+    switch (g.state) {
+      case 'patrol':
+        if (!g.path.length) { const dest = patrolTarget(room); g.path = roomPoints(bfs(room, r => r === dest) || []); if (!g.path.length) g.path = [[room.x + (Math.random() - 0.5) * 6, room.z + (Math.random() - 0.5) * 6]]; }
+        break;
+      case 'alert':
+        speed = 0; g.t -= dt; turn(g, Math.atan2(-dx, -dz), dt);
+        if (g.t <= 0) { g.state = 'investigate'; g.path = roomPoints(bfs(room, r => r === g.last[2]) || []).concat([[g.last[0], g.last[1]]]); }
+        break;
+      case 'investigate':
+        speed = 3.8; if (!g.path.length) { g.state = 'search'; g.t = 4; }
+        break;
+      case 'chase':
+        speed = cfg.chase;
+        if (sees) g.path = [[S.x, S.z]];
+        else if (!g.lost) { g.lost = true; g.path = roomPoints(bfs(room, r => r === g.last[2]) || []).concat([[g.last[0], g.last[1]]]); }
+        else if (!g.path.length) { g.state = 'search'; g.t = 4; }
+        if (d < 1.25 && !S.grabbed && S.grace <= 0 && !busy) grab(g);
+        break;
+      case 'search':
+        speed = 2.6; g.t -= dt;
+        if (!g.path.length) { const ns = [0,1,2,3,4,5].filter(k => room.edges[k] === 'open').map(k => hive.nb(room, k)); g.path = roomPoints([room, ns[Math.floor(Math.random() * ns.length)]]); }
+        if (g.t <= 0) { g.state = 'patrol'; g.path = []; }
+        break;
+      case 'stunned':
+        speed = 0; g.t -= dt; if (g.t <= 0) { g.state = 'search'; g.t = 4; g.path = []; }
+        break;
+      case 'drag':
+        speed = 2.5;
+        if (!g.path.length && S.grabbed === g) { openGate(g.gate); die('pushed', g.gate); g.state = 'search'; g.t = 5; }
+        break;
+    }
+    const moved = speed ? follow(g, speed, dt) : false;
+    collide(g);
+    if (g.state === 'drag' && S.grabbed === g) { S.x = g.x - Math.sin(g.face) * 1.05; S.z = g.z - Math.cos(g.face) * 1.05; S.face = g.face; }
+    // heavy footsteps: louder when near, panned to their side, muffled through walls
+    if (moved) {
+      g.step -= dt * speed / 2.2;
+      if (g.step <= 0) {
+        g.step = 0.5;
+        const v = Math.max(0, 1 - d / 34) ** 2 * 0.9, clear = rayHit(g.x, g.z, S.x, S.z) >= 0.999;
+        thud(v, panOf(g.x, g.z), clear ? 520 : 240, 58);
+      }
+    }
+    const m = g.mesh; m.position.set(g.x, 0, g.z); m.rotation.y = g.face;
+    m.userData.q.visible = g.state === 'alert' || g.state === 'investigate' || g.state === 'search';
+    m.userData.ex.visible = g.state === 'chase' || g.state === 'drag';
+    m.rotation.z = g.state === 'stunned' ? Math.sin(S.t * 8) * 0.12 : 0;
+    m.userData.body.position.y = 1.3 + (moved ? Math.abs(Math.sin(S.t * 8)) * 0.07 : 0);
+  }
+}
+
+// ---------- crocodiles: lurk in the pond, crawl in through an open gate ----------
+function updateCrocs(dt) {
+  for (const c of crocs) {
+    const g = c.gate;
+    let tx = c.home[0], tz = c.home[1], hunting = false;
+    if (g.isOpen && !S.winning && (g.age = (g.age || 0) + dt) > 0.6) {
+      const ix = S.x - g.mx, iz = S.z - g.mz, depth = -(ix * g.ux + iz * g.uz), lat = ix * g.tx + iz * g.tz;
+      if (depth < 6.5 && depth > -9 && Math.abs(lat) < 6) { tx = S.x; tz = S.z; hunting = true; }
+    }
+    const dx = tx - c.x, dz = tz - c.z, d = Math.hypot(dx, dz);
+    const sp = hunting ? 4.3 : 2;
+    if (d > 0.2) { const k = Math.min(d, sp * dt); c.x += dx / d * k; c.z += dz / d * k; turn(c, Math.atan2(-dx, -dz), dt); }
+    const inside = -((c.x - g.mx) * g.ux + (c.z - g.mz) * g.uz);
+    if (inside > 4) { c.x += g.ux * (inside - 4); c.z += g.uz * (inside - 4); } // at most 4 m into the room
+    const outward = -inside, onJetty = outward < 4.6 && Math.abs((c.x - g.mx) * g.tx + (c.z - g.mz) * g.tz) < 1.6;
+    const wantY = hunting || onJetty || outward < 0 ? 0.25 : -1.35;
+    c.y += (wantY - c.y) * Math.min(1, dt * 4);
+    c.t += dt;
+    const m = c.mesh; m.position.set(c.x, c.y + (hunting ? 0 : Math.sin(c.t * 1.5) * 0.05), c.z); m.rotation.y = c.face;
+    m.userData.jaw.rotation.x = hunting ? Math.abs(Math.sin(c.t * 7)) * 0.35 : 0;
+    if (hunting && c.y > -0.3 && Math.hypot(S.x - c.x, S.z - c.z) < 1.4 && !S.dying && S.live) die('eaten', g);
+    if (hunting && !c.growl) { c.growl = true; tone(70, 0.6, 'sawtooth', 0.18, 45, panOf(c.x, c.z)); }
+    if (!hunting) c.growl = false;
+  }
+}
+
+// ---------- test hooks, used by the automated check ----------
+window.__hive = {
+  get state() { return { live: S.live, level, visited: S.visited.size, rooms: hive.rooms.size, guards: guards.map(g => g.state), grabbed: !!S.grabbed, dying: S.dying && S.dying.kind, ended: !$('end').hidden, title: $('endtitle').textContent, heat: $('heat').textContent, openGates: gates.filter(g => g.isOpen).length, crocY: Math.max(...crocs.map(c => c.y)), slow: S.slow, guardCount: guards.length }; },
+  reinforce,
+  build(seed, lv, opts) { if (lv) { level = lv; cfg = LEVELS[lv]; } build(seed, opts); },
+  begin,
+  autopilot() { const path = bfs(hive.startRoom, r => r === hive.goldRoom); const g = gates.find(g => g.type === 'gold'); S.auto = true; S.pts = roomPoints(path).concat([[g.mx, g.mz]]); S.wp = 0; },
+  toPond() { const g = gates.find(g => g.type === 'pond'); S.x = g.mx - g.ux * 2; S.z = g.mz - g.uz * 2; S.room = g.room; S.yaw = Math.atan2(-g.ux, -g.uz); S.auto = true; S.pts = [[g.mx, g.mz]]; S.wp = 0; },
+  stop() { S.auto = false; S.pts = null; },
+  runAway() { const g = gates.find(g => g.isOpen); const path = bfs(g.room, r => r !== g.room && Math.hypot(r.x - g.mx, r.z - g.mz) > 14); S.auto = true; S.pts = roomPoints(path); S.wp = 0; },
+  meetGuard() { const g = guards[0]; S.x = g.x - Math.sin(g.face) * 2.5; S.z = g.z - Math.cos(g.face) * 2.5; collide(S); S.room = roomAt(S.x, S.z); },
+  struggle
+};
+
+// ---------- minimap, always north-up ----------
+const mapCtx = $('map').getContext('2d');
+function drawMap() {
+  if ($('map').hidden) return;
+  const c = mapCtx, W = 400, sc = 5.5;
+  c.clearRect(0, 0, W, W);
+  c.save(); c.translate(W / 2, W / 2); c.scale(sc, sc); c.translate(-S.x, -S.z);
+  for (const room of S.visited) {
+    c.beginPath();
+    for (let k = 0; k < 6; k++) { const a = (30 + 60 * k) * Math.PI / 180; c.lineTo(room.x + R * Math.cos(a), room.z + R * Math.sin(a)); }
+    c.closePath(); c.fillStyle = '#e2a64755'; c.fill();
+    for (let k = 0; k < 6; k++) {
+      const e = room.edges[5 - k], a1 = (30 + 60 * k) * Math.PI / 180, a2 = (90 + 60 * k) * Math.PI / 180;
+      if (e === 'open') continue;
+      c.strokeStyle = e === 'wall' ? '#fdf3df' : e === 'gold' ? '#ffc23d' : e === 'pond' ? '#5fe0d0' : '#8a9aa4';
+      c.lineWidth = e === 'wall' ? 0.6 : 1.3;
+      c.beginPath(); c.moveTo(room.x + R * Math.cos(a1), room.z + R * Math.sin(a1)); c.lineTo(room.x + R * Math.cos(a2), room.z + R * Math.sin(a2)); c.stroke();
+    }
+  }
+  for (const g of guards) if (Math.hypot(g.x - S.x, g.z - S.z) < 16) { c.fillStyle = g.state === 'chase' || g.state === 'drag' ? '#ff4b3e' : '#ffd23f'; c.beginPath(); c.arc(g.x, g.z, 1, 0, 7); c.fill(); }
+  c.fillStyle = '#ff6b2c'; c.beginPath(); c.arc(S.x, S.z, 0.9, 0, 7); c.fill();
+  c.strokeStyle = '#ff6b2c'; c.lineWidth = 0.6; c.beginPath(); c.moveTo(S.x, S.z); c.lineTo(S.x - Math.sin(S.face) * 2.6, S.z - Math.cos(S.face) * 2.6); c.stroke();
+  c.restore();
+  c.fillStyle = '#ffc23d'; c.beginPath(); c.moveTo(W / 2, 12); c.lineTo(W / 2 - 15, 42); c.lineTo(W / 2 + 15, 42); c.closePath(); c.fill();
+  c.font = 'bold 30px Nunito, sans-serif'; c.textAlign = 'center'; c.fillText('N', W / 2, 74);
+}
+
+// ---------- main loop ----------
+let last = performance.now();
+function frame(now) {
+  const real = Math.min(0.05, (now - last) / 1000); last = now;
+  // slo-mo after a pond gate opens: the world runs at 30%, you at 80%
+  const slow = S.live && S.slow > 0 && !S.dying;
+  if (slow) S.slow -= real;
+  const k0 = slow ? Math.min(1, S.slow / 0.4) : 0, wdt = real * (1 - (1 - SLOW_WORLD) * Math.min(1, k0 * 3)), dt = slow ? real * SLOW_PLAYER : real;
+  document.body.classList.toggle('slowmo', slow);
+  camera.fov = 62 - (slow ? 8 * Math.min(1, k0 * 3) : 0); camera.updateProjectionMatrix();
+  if (S.live && (S.spawn -= real) <= 0 && !S.dying && !S.winning) { S.spawn = cfg.every; reinforce(); }
+  if (S.live) {
+    S.t += dt; S.grace = Math.max(0, S.grace - dt);
+    if (hintTimer > 0 && (hintTimer -= dt) <= 0) $('hint').style.opacity = 0;
+    let moving = 0;
+    if (!S.grabbed && !S.dying && !S.winning) {
+      if (keys.has('ArrowLeft')) S.yaw += 2.2 * dt;
+      if (keys.has('ArrowRight')) S.yaw -= 2.2 * dt;
+      const f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+      const s = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+      let mx = -Math.sin(S.yaw) * f + Math.cos(S.yaw) * s, mz = -Math.cos(S.yaw) * f - Math.sin(S.yaw) * s;
+      if (S.auto && S.pts && S.wp < S.pts.length) {
+        const [tx, tz] = S.pts[S.wp], dx = tx - S.x, dz = tz - S.z, d = Math.hypot(dx, dz);
+        if (d < 0.6 && S.wp < S.pts.length - 1) S.wp++;
+        if (d > 0.3) { mx = dx / d; mz = dz / d; }
+      }
+      const len = Math.hypot(mx, mz), sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
+      let speed = 5.5;
+      if (sprint && len && S.stam > 0) { speed = 9; S.stam = Math.max(0, S.stam - dt / 3); } else S.stam = Math.min(1, S.stam + dt / 5);
+      if (len) { S.x += mx / len * speed * dt; S.z += mz / len * speed * dt; moving = speed; turn(S, Math.atan2(-mx, -mz), dt * 1.2); }
+      collide(S);
+      for (const g of gates) {
+        if (g.type === 'entry') continue;
+        if (g.isOpen) {
+          const depth = -((S.x - g.mx) * g.ux + (S.z - g.mz) * g.uz);
+          if (g.type === 'pond' && depth < -0.4 && Math.abs((S.x - g.mx) * g.tx + (S.z - g.mz) * g.tz) < DOOR) die('fell', g);
+          continue;
+        }
+        const [cx, cz] = closest(g, S.x, S.z);
+        if (Math.hypot(S.x - cx, S.z - cz) < PR + THICK / 2 + 0.12) {
+          openGate(g);
+          if (g.type === 'gold') { S.winning = { t: 0 }; tone(523, 0.25, 'triangle', 0.25); tone(659, 0.25, 'triangle', 0.25, 0, 0, 0.15); tone(784, 0.5, 'triangle', 0.25, 0, 0, 0.3); }
+          else { S.x -= g.ux * 0.8; S.z -= g.uz * 0.8; S.slow = SLOW_TIME; hint('Crocodiles! Time slows down. Get out of this room!', 3500, true); tone(300, 1.2, 'sine', 0.12, 120); }
+          break;
+        }
+      }
+    }
+    S.noise = moving ? (moving > 6 ? cfg.hear * 1.8 : cfg.hear) : 0;
+    if (moving) { S.step -= dt * moving / 2.6; if (S.step <= 0) { S.step = 0.5; thud(moving > 6 ? 0.18 : 0.1, 0, 1500); } }
+    const room = roomAt(S.x, S.z);
+    if (room && room !== S.room) { S.room = room; if (!S.visited.has(room)) { S.visited.add(room); $('rooms').textContent = S.visited.size; } updateHeat(); }
+    updateGuards(wdt);
+    updateCrocs(wdt);
+    if (S.grabbed) { S.escape = Math.max(0, S.escape - dt * 0.18); $('esc').style.width = Math.min(100, S.escape * 100) + '%'; }
+    // the Golden Gate chime: louder and higher when close, panned toward the gate
+    if ((S.chime -= dt) <= 0) {
+      const d = distGold.get(S.room) ?? 12, g = gates.find(x => x.type === 'gold');
+      S.chime = 1.2 + Math.min(d, 10) * 0.18;
+      tone(880 + Math.max(0, 8 - d) * 40, 0.5, 'sine', 0.04 + Math.max(0, 10 - d) * 0.014, 0, panOf(g.mx, g.mz));
+    }
+    if (S.dying) {
+      const D = S.dying; D.t += dt;
+      if (D.kind !== 'eaten' && D.gate) { const k = Math.min(1, D.t * 1.5); S.x += D.gate.ux * dt * 3 * (1 - k); S.z += D.gate.uz * dt * 3 * (1 - k); }
+      S.y = -Math.min(1.6, Math.max(0, D.t - 0.3) * 2); S.tilt = Math.min(1.2, D.t * 2);
+      if (D.t > 1.6) finish(false, D.kind === 'eaten' ? 'Chomp!' : 'Splash!',
+        D.kind === 'eaten' ? `A crocodile crawled out of the pond and got you. You lasted ${fmt(S.t)} and saw ${S.visited.size} rooms.`
+        : D.kind === 'pushed' ? `A guard shoved you through a pond gate. Mash E or Space faster next time! You lasted ${fmt(S.t)}.`
+        : `You stepped onto the jetty and the crocodiles were waiting. You lasted ${fmt(S.t)}.`);
+    }
+    if (S.winning && (S.winning.t += dt) > 0.9) finish(true, 'You made it!', `Out through the Golden Gate in ${fmt(S.t)}, after visiting ${S.visited.size} of ${hive.rooms.size} rooms on ${level}.`);
+    $('time').textContent = fmt(S.t);
+    $('stam').style.width = (S.stam * 100) + '%';
+  }
+  for (const g of gates) if (g.isOpen && g.open < 1) { // gates swing outward on their hinge
+    g.open = Math.min(1, g.open + dt * 2.2);
+    const th = g.open * 1.7, dx = g.tx * Math.cos(th) + g.ux * Math.sin(th), dz = g.tz * Math.cos(th) + g.uz * Math.sin(th);
+    g.panel.position.set(g.hx + dx * DOOR / 2, (WALL_H - 0.9) / 2, g.hz + dz * DOOR / 2); g.panel.rotation.y = -Math.atan2(dz, dx);
+  }
+  player.position.set(S.x, S.y, S.z); player.rotation.set(S.tilt || 0, S.face, 0, 'YXZ');
+  player.children[0].position.y = 0.75 + (S.live && !S.dying ? Math.abs(Math.sin(S.t * 9)) * 0.06 : 0);
+  const dist = 6.8, hx = S.x, hz = S.z;
+  const cx = hx + Math.sin(S.yaw) * dist * Math.cos(S.pitch), cz = hz + Math.cos(S.yaw) * dist * Math.cos(S.pitch);
+  const hit = rayHit(hx, hz, cx, cz), k = Math.max(0.2, hit - 0.08);
+  camera.position.set(hx + (cx - hx) * k, 1.7 + Math.sin(S.pitch) * dist * (0.6 + 0.4 * k), hz + (cz - hz) * k);
+  camera.lookAt(hx, 1.4, hz);
+  renderer.render(scene, camera);
+  drawMap();
+  requestAnimationFrame(frame);
+}
+function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+build(Math.floor(Math.random() * 1e6));
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
